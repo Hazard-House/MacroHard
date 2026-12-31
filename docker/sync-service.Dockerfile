@@ -53,10 +53,9 @@ RUN cd services/sync_service/bebop && npx bebopc build
 # versions worker-build 0.8.1 pins (bump them with it), wasm-bindgen at the
 # version Cargo.lock holds. A tool is unpacked beside its place and moved in
 # whole, so an interrupted build leaves none half written.
-RUN --mount=type=cache,id=macro-sync-cargo-registry,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=macro-sync-cargo-target,target=/app/target \
-    --mount=type=cache,id=macro-sync-worker-build-tools,target=/root/.cache/worker-build,sharing=locked \
-    <<'EOF'
+# Railway requires cache mount ids prefixed with its service id, so this build
+# runs without cache mounts.
+RUN <<'EOF'
 set -eu
 arch="$(uname -m)"
 case "$arch" in

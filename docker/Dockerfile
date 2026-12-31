@@ -17,10 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake && \
 COPY . .
 
 # Build the service
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=shared \
-  --mount=type=cache,target=/usr/local/cargo/git/db,sharing=shared \
-  --mount=type=cache,target=/app/target,id=rust-target-release,sharing=locked \
-  cargo build --release --bin ${SERVICE_NAME} && \
+# Railway rejects cache mounts whose id is not prefixed with its service id,
+# so this build runs without them.
+RUN cargo build --release --bin ${SERVICE_NAME} && \
   strip /app/target/release/${SERVICE_NAME} && \
   cp /app/target/release/${SERVICE_NAME} /app/svc && \
   # The code execution service starts each sandbox with its own init.
@@ -61,11 +60,12 @@ RUN if [ "$SERVICE_NAME" = "agent_harness_service" ]; then \
 # bubblewrap sandbox (docker/code_execution_service/entrypoint.sh,
 # docs/architecture/code-execution.md); the agent harness never has Deno.
 # util-linux (setpriv, for the entrypoint) is already in the base image.
-RUN --mount=from=deno,source=/usr/bin/deno,target=/tmp/deno,ro \
-  --mount=from=builder,source=/app/code_sandbox_init,target=/tmp/code_sandbox_init,ro \
-  --mount=from=builder,source=/app/code_sandbox_spawner,target=/tmp/code_sandbox_spawner,ro \
-  --mount=type=bind,source=docker/code_execution_service/entrypoint.sh,target=/tmp/code-execution-entrypoint.sh \
-  if [ "$SERVICE_NAME" = "code_execution_service" ]; then \
+# Railway only supports cache mounts, so copy the staged files in instead of
+# bind-mounting them from other stages or the build context.
+COPY --from=deno /usr/bin/deno /tmp/deno
+COPY --from=builder /app/code_sandbox_init /app/code_sandbox_spawner /tmp/
+COPY docker/code_execution_service/entrypoint.sh /tmp/code-execution-entrypoint.sh
+RUN if [ "$SERVICE_NAME" = "code_execution_service" ]; then \
     apt-get update \
     && apt-get install -y --no-install-recommends bubblewrap libseccomp2 \
     && apt-get clean \
