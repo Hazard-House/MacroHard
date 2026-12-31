@@ -11,3 +11,7 @@ RUN /usr/share/opensearch/bin/opensearch-plugin install --batch analysis-icu \
     done \
     && [ "$(/usr/share/opensearch/bin/opensearch-plugin list)" = analysis-icu ]
 USER root
+COPY docker/railway/opensearch-entrypoint.sh /usr/local/bin/railway-opensearch-entrypoint.sh
+RUN chmod +x /usr/local/bin/railway-opensearch-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/railway-opensearch-entrypoint.sh"]
+CMD ["opensearch"]
