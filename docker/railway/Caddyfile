@@ -1,0 +1,110 @@
+# MacroHard Railway gateway. One public origin serves the web app and every
+# backend path the browser calls. Upstreams are Railway private service names
+# on port 8080 (sync 8787, lexical 8096, websocket 6969, flagPig 8486).
+#
+# Railway terminates TLS. This process listens on {$PORT:8080}.
+
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:8080} {
+	encode gzip
+
+	handle /health {
+		respond "ok" 200
+	}
+
+	handle_path /auth/* {
+		reverse_proxy authentication-service:8080
+	}
+	handle_path /dss/events/* {
+		reverse_proxy event-stream-service:8080
+	}
+	handle /dss/webhook/events/stream {
+		reverse_proxy event-stream-service:8080
+	}
+	handle_path /dss/* {
+		reverse_proxy document-storage-service:8080
+	}
+	handle_path /notification/* {
+		reverse_proxy notification-service:8080
+	}
+	handle_path /contacts/* {
+		reverse_proxy contacts-service:8080
+	}
+	handle_path /email/* {
+		reverse_proxy email-service:8080
+	}
+	handle_path /calendar/* {
+		reverse_proxy calendar-service:8080
+	}
+	handle_path /unfurl/* {
+		reverse_proxy unfurl-service:8080
+	}
+	handle_path /image-proxy/* {
+		reverse_proxy image-proxy-service:8080
+	}
+	handle_path /cognition/* {
+		reverse_proxy agent-harness-service:8080
+	}
+	handle_path /agent-harness/* {
+		reverse_proxy agent-harness-service:8080
+	}
+	handle_path /scheduled-action/* {
+		reverse_proxy agent-harness-service:8080
+	}
+	handle_path /preview/* {
+		reverse_proxy agent-harness-service:8080
+	}
+	handle_path /agent-git/* {
+		reverse_proxy agent-harness-service:8080
+	}
+	handle_path /lexical/* {
+		reverse_proxy lexical-service:8096
+	}
+	handle_path /ai-editing/* {
+		reverse_proxy ai-editing-worker:8933
+	}
+	handle_path /flagpig/* {
+		reverse_proxy flagpig:8486
+	}
+
+	@connection path /connection-gateway /connection-gateway/*
+	handle @connection {
+		uri strip_prefix /connection-gateway
+		reverse_proxy connection-gateway:8080
+	}
+	@sync path /sync /sync/*
+	handle @sync {
+		uri strip_prefix /sync
+		reverse_proxy sync-service:8787
+	}
+	@websocket path /websocket /websocket/*
+	handle @websocket {
+		uri strip_prefix /websocket
+		reverse_proxy websocket-service:6969
+	}
+
+	handle_path /static-file/* {
+		reverse_proxy static-file-service:8080
+	}
+	handle_path /local-storage/* {
+		reverse_proxy localstack:4566
+	}
+
+	handle /app {
+		redir * /app/ 302
+	}
+	handle /app/* {
+		reverse_proxy web:8080
+	}
+	handle / {
+		redir * /app/ 302
+	}
+
+	handle {
+		reverse_proxy web:8080
+	}
+}

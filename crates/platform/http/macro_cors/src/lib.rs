@@ -45,7 +45,17 @@ fn get_allowed_origins() -> Vec<Cow<'static, str>> {
             .map(|origin| origin.trim().to_string())
             .map(Cow::Owned)
             .collect(),
-        Err(_) => ALLOWED_ORIGINS.into_iter().map(Cow::Borrowed).collect(),
+        Err(_) => {
+            let mut origins: Vec<Cow<'static, str>> =
+                ALLOWED_ORIGINS.into_iter().map(Cow::Borrowed).collect();
+            if let Ok(frontend) = std::env::var("FRONTEND_ORIGIN") {
+                let frontend = frontend.trim().trim_end_matches('/').to_string();
+                if !frontend.is_empty() {
+                    origins.push(Cow::Owned(frontend));
+                }
+            }
+            origins
+        }
     }
 }
 

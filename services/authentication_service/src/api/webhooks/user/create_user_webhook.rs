@@ -760,6 +760,11 @@ fn spawn_human_signup_content(ctx: &ApiContext, user_id: &str, email: &str) {
 
             initialize_starter_docs_with_retries(&document_storage_rpc_client, &owner_id).await;
 
+            // A self-hosted instance has no Macro Inc support roster to add.
+            if macro_env::self_hosted() {
+                return;
+            }
+
             let participants = match MACRO_SUPPORT_EMAILS
                 .into_iter()
                 .map(MacroUserIdStr::try_from_email)

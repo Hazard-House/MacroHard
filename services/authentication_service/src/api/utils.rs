@@ -10,6 +10,7 @@ use {email_core::ports::FirstInboxProvisionOutcome, email_core::ports::FirstInbo
 maybe_env_vars! {
     struct FrontendPort;
     struct FrontendOrigin;
+    struct CookieDomain;
 }
 
 /// Generates a random 25 character session code
@@ -62,14 +63,31 @@ pub fn default_redirect_url() -> Url {
             format!("http://localhost:{port}").parse().unwrap()
         }
         Environment::Develop => "https://dev.macro.com/app".parse().unwrap(),
-        Environment::Production => "https://macro.com/app".parse().unwrap(),
+        Environment::Production => {
+            if let Some(origin) = FrontendOrigin::new() {
+                return origin.parse().unwrap_or_else(|_| {
+                    panic!("FRONTEND_ORIGIN must be a URL, got {}", origin.as_ref())
+                });
+            }
+            "https://macro.com/app".parse().unwrap()
+        }
     }
 }
 
-fn domain<'a>() -> Option<&'a str> {
+fn domain() -> Option<String> {
+    if let Some(domain) = CookieDomain::new() {
+        let domain = domain.as_ref().trim();
+        if domain.is_empty() || domain.eq_ignore_ascii_case("none") {
+            return None;
+        }
+        return Some(domain.to_string());
+    }
+    if macro_env::self_hosted() {
+        return None;
+    }
     match Environment::new_or_prod() {
         Environment::Local => None,
-        Environment::Production | Environment::Develop => Some("macro.com"),
+        Environment::Production | Environment::Develop => Some("macro.com".to_string()),
     }
 }
 
@@ -82,7 +100,6 @@ fn same_site() -> SameSite {
 
 pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
     let same_site = same_site();
-    let domain = domain();
     let access_token_cookie_name = match Environment::new_or_prod() {
         Environment::Production => MACRO_ACCESS_TOKEN_COOKIE.to_string(),
         Environment::Develop => format!("dev-{MACRO_ACCESS_TOKEN_COOKIE}"),
@@ -96,7 +113,7 @@ pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
     cookie.set_secure(true);
     cookie.set_http_only(true);
     cookie.set_same_site(same_site);
-    if let Some(domain) = domain {
+    if let Some(domain) = domain() {
         cookie.set_domain(domain);
     }
     cookie.set_path("/");
@@ -108,7 +125,6 @@ pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
 
 pub fn create_refresh_token_cookie(token: &str) -> Cookie<'static> {
     let same_site = same_site();
-    let domain = domain();
     let refresh_token_cookie_name = match Environment::new_or_prod() {
         Environment::Production => MACRO_REFRESH_TOKEN_COOKIE.to_string(),
         Environment::Develop => format!("dev-{MACRO_REFRESH_TOKEN_COOKIE}"),
@@ -121,7 +137,7 @@ pub fn create_refresh_token_cookie(token: &str) -> Cookie<'static> {
     cookie.set_secure(true);
     cookie.set_http_only(true);
     cookie.set_same_site(same_site);
-    if let Some(domain) = domain {
+    if let Some(domain) = domain() {
         cookie.set_domain(domain);
     }
     cookie.set_path("/");

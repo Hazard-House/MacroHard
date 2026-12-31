@@ -187,10 +187,14 @@ function setFlagEnvironment(
 const initializePosthog = (instance: PostHog) => {
   const key = import.meta.env.VITE_POSTHOG_API_KEY;
   if (!key) return;
+  const selfHosted = import.meta.env.VITE_SELF_HOST === 'true';
+  const selfHost = import.meta.env.VITE_POSTHOG_HOST;
+  // A self-hosted build must not send events to Macro Inc's PostHog proxy.
+  if (selfHosted && !selfHost) return;
 
   instance.init(key, {
-    api_host: 'https://macro-prox.macroverse.workers.dev/i/ph',
-    ui_host: 'https://us.posthog.com',
+    api_host: selfHost ?? 'https://macro-prox.macroverse.workers.dev/i/ph',
+    ui_host: selfHost ?? 'https://us.posthog.com',
     defaults: '2026-01-30',
     // Scroll depth listens to every scroll in the app (capture phase) and
     // reads window geometry, forcing a layout per scroll. The app shell never
@@ -257,6 +261,7 @@ const createAnalytics = () => {
   const posthog = new PostHog();
 
   const disabled = import.meta.env.DEV === true;
+  const selfHosted = import.meta.env.VITE_SELF_HOST === 'true';
   // Meta can submit events through hidden frames. Native navigation handlers
   // can mistake those loads for external links and open the system browser.
   // The production pixel stays off dev, preview, and staging hosts even when
@@ -267,7 +272,7 @@ const createAnalytics = () => {
   const initializeProviders = () => {
     if (disabled) return;
 
-    if (!isPrivateCallPage()) {
+    if (!isPrivateCallPage() && !selfHosted) {
       tryInitialize(initializeGoogleAnalytics);
       if (metaPixelEnabled) tryInitialize(initializeMetaPixel);
     }

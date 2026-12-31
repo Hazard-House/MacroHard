@@ -95,9 +95,12 @@ impl FlagSettings {
         flagpig: String,
         environment: Environment,
     ) -> Result<Self, Report> {
-        if source == FlagsSource::FlagPig && !matches!(environment, Environment::Local) {
+        if source == FlagsSource::FlagPig
+            && !matches!(environment, Environment::Local)
+            && !macro_env::self_hosted()
+        {
             return Err(rootcause::report!(
-                "FEATURE_FLAGS_SOURCE=flagpig is for local stacks only, not {environment:?}"
+                "FEATURE_FLAGS_SOURCE=flagpig is for local stacks and self-hosted deploys, not {environment:?}"
             ));
         }
         Ok(Self {

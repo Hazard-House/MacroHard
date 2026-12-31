@@ -102,6 +102,16 @@ it.each([
     expected: false,
   },
   {
+    name: 'self-hosted production',
+    mode: 'production',
+    servers: undefined,
+    backend: undefined,
+    stack: undefined,
+    selfHost: 'true',
+    page: 'https://macrohard.example/app/login',
+    expected: false,
+  },
+  {
     name: 'production with leaked local settings',
     mode: 'production',
     servers: 'ALL',
@@ -112,14 +122,31 @@ it.each([
   },
 ])(
   'reports a local stack proxy for $name',
-  async ({ mode, servers, backend, stack, page, expected }) => {
+  async ({ mode, servers, backend, stack, selfHost, page, expected }) => {
     vi.stubEnv('MODE', mode);
     vi.stubEnv('VITE_LOCAL_SERVERS', servers);
     vi.stubEnv('VITE_LOCAL_BACKEND_ORIGIN', backend);
     vi.stubEnv('VITE_LOCAL_STACK', stack);
+    vi.stubEnv('VITE_SELF_HOST', selfHost);
     vi.stubGlobal('location', new URL(page));
     vi.resetModules();
     const { usesLocalStackProxy } = await import('./servers');
     expect(usesLocalStackProxy()).toBe(expected);
   }
 );
+
+it('points a self-hosted production build at the page origin, not macro.com', async () => {
+  vi.stubEnv('MODE', 'production');
+  vi.stubEnv('VITE_SELF_HOST', 'true');
+  vi.stubEnv('VITE_FEATURE_FLAGS_SOURCE', 'flagpig');
+  vi.stubGlobal('location', new URL('https://macrohard.example/app/login'));
+  vi.resetModules();
+  const { SERVER_HOSTS, SYNC_SERVICE_HOSTS } = await import('./servers');
+  expect(SERVER_HOSTS['auth-service']).toBe('https://macrohard.example/auth');
+  expect(SERVER_HOSTS['document-storage-service']).toBe(
+    'https://macrohard.example/dss'
+  );
+  expect(SERVER_HOSTS.flagpig).toBe('https://macrohard.example/flagpig');
+  expect(SYNC_SERVICE_HOSTS.worker).toBe('https://macrohard.example/sync');
+  expect(SERVER_HOSTS['auth-service']).not.toContain('macro.com');
+});

@@ -386,19 +386,23 @@ async fn run_server() -> anyhow::Result<()> {
 
     // Initialize analytics client with configured providers
     let analytics_client = Arc::new(AnalyticsClient::new(AnalyticsClientConfig {
-        google_analytics: config
-            .ga_measurement_id
-            .value()
-            .zip(config.ga_api_secret.value())
-            .map(|(measurement_id, api_secret)| {
-                tracing::info!("configuring Google Analytics");
-                GoogleAnalyticsConfig {
-                    measurement_id: measurement_id.to_string(),
-                    api_secret: api_secret.to_string(),
-                }
-            }),
+        google_analytics: if macro_env::self_hosted() {
+            None
+        } else {
+            config
+                .ga_measurement_id
+                .value()
+                .zip(config.ga_api_secret.value())
+                .map(|(measurement_id, api_secret)| {
+                    tracing::info!("configuring Google Analytics");
+                    GoogleAnalyticsConfig {
+                        measurement_id: measurement_id.to_string(),
+                        api_secret: api_secret.to_string(),
+                    }
+                })
+        },
         meta: match config.environment {
-            Environment::Production => config
+            Environment::Production if !macro_env::self_hosted() => config
                 .meta_pixel_id
                 .value()
                 .zip(config.meta_access_token.value())
@@ -410,15 +414,20 @@ async fn run_server() -> anyhow::Result<()> {
                         test_event_code: config.meta_test_event_code.value().map(str::to_string),
                     }
                 }),
-            Environment::Develop | Environment::Local => {
-                tracing::info!("skipping Meta Conversions API outside production");
+            Environment::Production | Environment::Develop | Environment::Local => {
+                tracing::info!("skipping Meta Conversions API outside hosted production");
                 None
             }
         },
-        posthog: Some(PostHogConfig {
-            api_key: config.posthog_api_key.as_ref().to_owned(),
-            host: service_urls::PosthogUrl::new()?,
-        }),
+        posthog: if macro_env::self_hosted() {
+            tracing::info!("skipping PostHog on a self-hosted deploy");
+            None
+        } else {
+            Some(PostHogConfig {
+                api_key: config.posthog_api_key.as_ref().to_owned(),
+                host: service_urls::PosthogUrl::new()?,
+            })
+        },
     }));
     tracing::trace!("initialized analytics client");
 
