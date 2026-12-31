@@ -773,6 +773,7 @@ export const createAppViteConfig = (): UserConfigFn => {
       process.env.VITE_LOCAL_SERVERS === 'ALL' &&
       process.env.VITE_LOCAL_BACKEND_ORIGIN === 'same-origin' &&
       process.env.VITE_LOCAL_ONLY === 'true';
+    const selfHostBundle = process.env.VITE_SELF_HOST === 'true';
 
     return {
       base: command === 'serve' ? '/' : '/app',
@@ -785,7 +786,8 @@ export const createAppViteConfig = (): UserConfigFn => {
         },
       },
       plugins: [
-        sameOriginLocalBundle && stripSameOriginPreconnect(),
+        (sameOriginLocalBundle || selfHostBundle) &&
+          stripSameOriginPreconnect(),
         devHttps(),
         devCompression(),
         devExternalSourcemaps(),
@@ -971,9 +973,11 @@ function defineEnv(mode: string, command: string) {
     'import.meta.env.ASSETS_PATH': JSON.stringify(getAssetsPath(mode, command)),
     // index.html preconnects to the API gateway; keep in sync with servers.ts.
     'import.meta.env.GATEWAY_ORIGIN': JSON.stringify(
-      mode === 'development'
-        ? 'https://dev-gateway.macro.com'
-        : 'https://gateway.macro.com'
+      process.env.VITE_SELF_HOST === 'true'
+        ? ''
+        : mode === 'development'
+          ? 'https://dev-gateway.macro.com'
+          : 'https://gateway.macro.com'
     ),
     'import.meta.env.__LOCAL_DOCKER__': process.env.LOCAL_DOCKER === 'true',
     'import.meta.env.__LOCAL_JWT__': JSON.stringify(process.env.LOCAL_JWT),

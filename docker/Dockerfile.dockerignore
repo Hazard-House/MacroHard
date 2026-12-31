@@ -13,7 +13,16 @@
 /js
 /rust
 
-# apps/ stays in context: bun install needs every root workspace member.
+# Exclude app sources and non-workspace apps (like apps/docs) while keeping
+# the workspace manifests and patch files required by `bun install --frozen-lockfile`.
+/apps/*
+!/apps/marketing
+/apps/marketing/*
+!/apps/marketing/package.json
+!/apps/web
+/apps/web/*
+!/apps/web/package.json
+!/apps/web/patches
 
 .env
 .env.*

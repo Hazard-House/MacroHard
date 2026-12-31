@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake curl unzi
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Some services embed code-mode assets that a build script generates with bun.
-RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.2.21"
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.3.5"
 
 COPY . .
 

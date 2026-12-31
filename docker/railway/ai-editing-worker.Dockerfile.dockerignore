@@ -1,7 +1,6 @@
-# Self-hosted web image builds from the repository root (`docker/railway/web.Dockerfile`).
-# Unlike the root `.dockerignore`, this build needs `apps/`, `packages/`, and the
-# Rust workspace (`crates/`, `services/`, `Cargo.toml`, `Cargo.lock`) to compile
-# the ten browser WASM packages before bundling `apps/web`.
+# AI editing worker image builds from the repository root (`docker/railway/ai-editing-worker.Dockerfile`).
+# It keeps the workspace sources needed by the worker's workspace dependencies;
+# Wrangler bundles `services/ai_editing_service` at runtime.
 .git
 .jj
 .agents
