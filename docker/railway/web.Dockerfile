@@ -86,7 +86,8 @@ RUN bun install --frozen-lockfile
 WORKDIR /src/apps/web
 ENV VITE_SELF_HOST=true
 ENV VITE_FEATURE_FLAGS_SOURCE=flagpig
-ENV VITE_LOCAL_BACKEND_ORIGIN=same-origin
+# VITE_SELF_HOST already makes the bundle call the origin that served it,
+# and the build refuses VITE_LOCAL_BACKEND_ORIGIN outside MODE=development.
 ENV MODE=production
 ENV NODE_OPTIONS="--max-old-space-size=8192"
 RUN bun run build \

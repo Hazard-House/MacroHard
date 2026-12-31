@@ -13,7 +13,7 @@
 /js
 /rust
 
-/apps
+# apps/ stays in context: bun install needs every root workspace member.
 
 .env
 .env.*
