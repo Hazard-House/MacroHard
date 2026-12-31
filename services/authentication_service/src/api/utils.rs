@@ -48,30 +48,50 @@ pub fn generate_session_code() -> String {
     code_chars.into_iter().collect()
 }
 
-/// Returns the default redirect url based on the environment
-pub fn default_redirect_url() -> Url {
-    match Environment::new_or_prod() {
+fn resolve_default_redirect_url(
+    environment: Environment,
+    frontend_origin: Option<&str>,
+    frontend_port: Option<&str>,
+    self_hosted: bool,
+) -> Url {
+    let parse_origin = |origin: &str, append_app_path: bool| -> Url {
+        let mut url = origin
+            .parse::<Url>()
+            .unwrap_or_else(|_| panic!("FRONTEND_ORIGIN must be a URL, got {origin}"));
+        if append_app_path && url.path() == "/" {
+            url.set_path("/app");
+        }
+        url
+    };
+
+    match environment {
         Environment::Local => {
-            if let Some(origin) = FrontendOrigin::new() {
-                return origin.parse().unwrap_or_else(|_| {
-                    panic!("FRONTEND_ORIGIN must be a URL, got {}", origin.as_ref())
-                });
+            if let Some(origin) = frontend_origin {
+                return parse_origin(origin, self_hosted);
             }
-            let port = FrontendPort::new()
-                .map(|port| port.to_string())
-                .unwrap_or_else(|| "3000".to_string());
+            let port = frontend_port.unwrap_or("3000");
             format!("http://localhost:{port}").parse().unwrap()
         }
         Environment::Develop => "https://dev.macro.com/app".parse().unwrap(),
         Environment::Production => {
-            if let Some(origin) = FrontendOrigin::new() {
-                return origin.parse().unwrap_or_else(|_| {
-                    panic!("FRONTEND_ORIGIN must be a URL, got {}", origin.as_ref())
-                });
+            if let Some(origin) = frontend_origin {
+                return parse_origin(origin, true);
             }
             "https://macro.com/app".parse().unwrap()
         }
     }
+}
+
+/// Returns the default redirect url based on the environment
+pub fn default_redirect_url() -> Url {
+    let origin = FrontendOrigin::new();
+    let port = FrontendPort::new();
+    resolve_default_redirect_url(
+        Environment::new_or_prod(),
+        origin.as_ref().map(|o| o.as_ref()),
+        port.as_ref().map(|p| p.as_ref()),
+        macro_env::self_hosted(),
+    )
 }
 
 fn domain() -> Option<String> {
@@ -194,4 +214,53 @@ pub fn spawn_first_inbox_provision(ctx: &ApiContext, access_token: &str) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_redirect_url_appends_app_path_for_bare_origin_in_production_and_self_host() {
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Production,
+                Some("https://macrohard.example"),
+                None,
+                false,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Production,
+                Some("https://macrohard.example/app"),
+                None,
+                false,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Local,
+                Some("https://macrohard.example"),
+                None,
+                true,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Local,
+                Some("http://localhost:3000"),
+                None,
+                false,
+            )
+            .as_str(),
+            "http://localhost:3000/"
+        );
+    }
 }

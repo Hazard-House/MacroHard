@@ -436,12 +436,17 @@ async fn run_server() -> anyhow::Result<()> {
     // no-op. Note there is one Loops audience — a develop sign-up creates a
     // real contact and can trigger live workflows, so leave the key unset in
     // any environment that should not send.
-    let loops_client = match (config.environment, config.loops_api_key.value()) {
-        (Environment::Production | Environment::Develop, Some(api_key)) => {
-            tracing::info!("configuring Loops");
-            LoopsClient::new(api_key.to_string())
+    let loops_client = if macro_env::self_hosted() {
+        tracing::info!("skipping Loops on a self-hosted deploy");
+        LoopsClient::noop()
+    } else {
+        match (config.environment, config.loops_api_key.value()) {
+            (Environment::Production | Environment::Develop, Some(api_key)) => {
+                tracing::info!("configuring Loops");
+                LoopsClient::new(api_key.to_string())
+            }
+            _ => LoopsClient::noop(),
         }
-        _ => LoopsClient::noop(),
     };
     tracing::trace!("initialized loops client");
 

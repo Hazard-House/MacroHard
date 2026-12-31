@@ -58,11 +58,11 @@ impl Environment {
 /// Self-hosted instances keep Macro Inc hosted defaults from applying: cookies
 /// stay on the deploy host, signup does not open a Macro support channel, and
 /// flagPig may serve feature flags outside a local stack.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "MACRO_SELF_HOST is a deploy switch, not a Doppler secret"
+)]
 pub fn self_hosted() -> bool {
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "MACRO_SELF_HOST is a deploy switch, not a Doppler secret"
-    )]
     matches!(
         std::env::var("MACRO_SELF_HOST").ok().as_deref(),
         Some("true" | "1" | "yes")
