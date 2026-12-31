@@ -615,6 +615,7 @@ describe('self-hosted analytics', () => {
   it('does not initialize PostHog when VITE_SELF_HOST=true and VITE_POSTHOG_HOST is unset', async () => {
     vi.stubEnv('VITE_SELF_HOST', 'true');
     vi.stubEnv('VITE_POSTHOG_API_KEY', 'placeholder');
+    vi.stubEnv('VITE_POSTHOG_HOST', '');
     vi.stubGlobal('gtag', undefined);
     vi.stubGlobal('fbq', undefined);
 

@@ -60,7 +60,7 @@ Hard external dependencies that stay paid or third-party if you turn the matchin
 3. Add a second Postgres database (or a second plugin) named `fusionauth` for FusionAuth only.
 4. Add the **Redis** plugin.
 5. Deploy **LocalStack**, **OpenSearch**, **Kafka**, and **Mailpit** (or point FusionAuth at real SMTP). Give LocalStack and OpenSearch volumes.
-6. Run `docker/railway/provision-localstack.sh` against LocalStack to create all S3 buckets (with CORS), SQS queues (with FIFO and redrive attributes), DynamoDB tables (`bulk-upload`, `connection-gateway-table`, `static-file-metadata`), KMS aliases, and the `doc-storage` `s3:ObjectCreated:*` → `document-upload-finalizer-queue` notification.
+6. Run `docker/railway/provision-localstack.sh` against LocalStack to create all S3 buckets (with CORS), SQS queues (with FIFO and redrive attributes where defined by the script), DynamoDB tables (`bulk-upload`, `connection-gateway-table`, `static-file-metadata`), KMS aliases, and the `doc-storage` `s3:ObjectCreated:*` → `document-upload-finalizer-queue` notification.
 7. Generate internal RPC material with `ENVIRONMENT=local docker/railway/generate-internal-rpc.sh ./rpc-certs`. The script issues leaves for every RPC identity (`authentication-service`, `document-storage-service`, `email-service`, `calendar-service`, `search-processing-service`, `agent-harness-service`, `event-stream-service`, `slack-import-worker`, `code-execution-service`). Put the CA bundle and each service's leaf into that service's variables (`email-pubsub-workers` reuses the `email-service` leaf). Do not commit the PEMs. The certificate identity must match `ENVIRONMENT`.
 8. Deploy **FusionAuth** after its database is healthy and give it a public Railway domain (or expose its browser OAuth/login routes publicly) so browser redirects to `/oauth2/authorize` succeed; set `FUSIONAUTH_PUBLIC_URL=https://<fusionauth-domain>` on `authentication-service` while keeping `FUSIONAUTH_BASE_URL=http://fusionauth.railway.internal:9011` private. Kickstart runs once on an empty FusionAuth database.
 9. Run the **migrator** once against MacroDB. Wait for it to exit 0.
@@ -185,7 +185,7 @@ Migrator variables: `DATABASE_URL` only.
 
 | Service | Dockerfile | Start | Port | Public | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `gateway` | `docker/railway/gateway.Dockerfile` | image default | 8080 | yes | Only exposes read-only `GET /flagpig/api/flags` and browser S3 bucket prefixes under `/local-storage/*` (blocking SQS, DynamoDB, KMS, and flagPig mutations). |
+| `gateway` | `docker/railway/gateway.Dockerfile` | image default | 8080 | yes | Serves the web app and browser auth/API routes; restricts `flagpig` to read-only `GET /flagpig/api/flags` and LocalStack to browser S3 bucket prefixes under `/local-storage/*` (blocking SQS, DynamoDB, KMS, and flagPig mutations). |
 | `web` | `docker/railway/web.Dockerfile` | nginx default | 8080 | no | Builds all ten browser WASM packages before bundling the SPA. |
 | `flagpig` | `docker/railway/flagpig.Dockerfile` | image default | 8486 | no | Mount a Railway volume at `/data` so overrides at `FLAGPIG_OVERRIDES=/data/feature-flags.json.local` persist across redeploys. Admin mutations stay private on `flagpig.railway.internal:8486`. |
 
