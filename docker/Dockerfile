@@ -11,10 +11,16 @@ ARG SERVICE_NAME
 # cmake is needed to compile librdkafka (via rdkafka-sys, pulled in
 # transitively by workspace-hack for every binary) from source; rust:latest
 # doesn't include it by default.
-RUN apt-get update && apt-get install -y --no-install-recommends cmake && \
+RUN apt-get update && apt-get install -y --no-install-recommends cmake curl unzip ca-certificates && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
+# Some services embed code-mode assets that a build script generates with bun.
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.2.21"
+
 COPY . .
+
+# The code-mode asset generator needs the workspace JS dependencies installed.
+RUN bun install --frozen-lockfile --ignore-scripts
 
 # Build the service
 # Railway rejects cache mounts whose id is not prefixed with its service id,
