@@ -71,6 +71,10 @@ RUN : \
 
 COPY --chmod=755 --from=builder /app/svc /app/svc
 
+# search_processing_service loads PDFium from ./pdfium-lib/linux at startup.
+RUN mkdir -p /app/pdfium-lib/linux
+COPY --from=builder /app/services/search_processing_service/pdfium-lib/linux/libpdfium.so /app/pdfium-lib/linux/libpdfium.so
+
 # agent_harness_service spawns `git http-backend` for agent git remotes.
 RUN if [ "$SERVICE_NAME" = "agent_harness_service" ]; then \
     apt-get update \
