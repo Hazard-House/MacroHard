@@ -18,12 +18,16 @@ if [[ ! -f "$out/ca.pem" ]]; then
     -subj "/CN=macrohard-internal-rpc"
 fi
 
+# Keep in sync with infra/stacks/internal-pki/doppler-projects.ts.
 services=(
   authentication-service
   document-storage-service
   email-service
+  calendar-service
   search-processing-service
   agent-harness-service
+  event-stream-service
+  slack-import-worker
   code-execution-service
 )
 for service in "${services[@]}"; do

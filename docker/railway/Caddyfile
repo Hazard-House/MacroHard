@@ -1,9 +1,8 @@
 # MacroHard Railway gateway. One public origin serves the web app and every
-# backend path the browser calls. Upstreams are Railway private service names
-# on port 8080 (sync 8787, lexical 8096, websocket 6969, flagPig 8486).
+# backend path the browser calls. Upstreams use Railway private networking
+# (<service>.railway.internal:<port>).
 #
 # Railway terminates TLS. This process listens on {$PORT:8080}.
-
 {
 	auto_https off
 	admin off
@@ -17,94 +16,155 @@
 	}
 
 	handle_path /auth/* {
-		reverse_proxy authentication-service:8080
+		reverse_proxy authentication-service.railway.internal:8080
 	}
-	handle_path /dss/events/* {
-		reverse_proxy event-stream-service:8080
+	handle /dss/events/* {
+		reverse_proxy event-stream-service.railway.internal:8080
 	}
 	handle /dss/webhook/events/stream {
-		reverse_proxy event-stream-service:8080
+		reverse_proxy event-stream-service.railway.internal:8080
 	}
 	handle_path /dss/* {
-		reverse_proxy document-storage-service:8080
+		reverse_proxy document-storage-service.railway.internal:8080
 	}
 	handle_path /notification/* {
-		reverse_proxy notification-service:8080
+		reverse_proxy notification-service.railway.internal:8080
 	}
 	handle_path /contacts/* {
-		reverse_proxy contacts-service:8080
+		reverse_proxy contacts-service.railway.internal:8080
 	}
 	handle_path /email/* {
-		reverse_proxy email-service:8080
+		reverse_proxy email-service.railway.internal:8080
 	}
 	handle_path /calendar/* {
-		reverse_proxy calendar-service:8080
+		reverse_proxy calendar-service.railway.internal:8080
 	}
 	handle_path /unfurl/* {
-		reverse_proxy unfurl-service:8080
+		reverse_proxy unfurl-service.railway.internal:8080
 	}
 	handle_path /image-proxy/* {
-		reverse_proxy image-proxy-service:8080
+		reverse_proxy image-proxy-service.railway.internal:8080
 	}
-	handle_path /cognition/* {
-		reverse_proxy agent-harness-service:8080
+
+	# agent-harness-service mounts these sub-routers under their gateway prefixes
+	# (plus /agent-harness at both root and prefix), so keep the prefix intact.
+	handle /cognition/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
 	}
-	handle_path /agent-harness/* {
-		reverse_proxy agent-harness-service:8080
+	handle /agent-harness/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
 	}
-	handle_path /scheduled-action/* {
-		reverse_proxy agent-harness-service:8080
+	handle /scheduled-action/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
 	}
-	handle_path /preview/* {
-		reverse_proxy agent-harness-service:8080
+	handle /preview/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
 	}
-	handle_path /agent-git/* {
-		reverse_proxy agent-harness-service:8080
+	handle /agent-git/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
 	}
+	handle /mcp/* {
+		reverse_proxy agent-harness-service.railway.internal:8080
+	}
+
 	handle_path /lexical/* {
-		reverse_proxy lexical-service:8096
+		reverse_proxy lexical-service.railway.internal:8096
 	}
 	handle_path /ai-editing/* {
-		reverse_proxy ai-editing-worker:8933
+		reverse_proxy ai-editing-worker.railway.internal:8933
 	}
-	handle_path /flagpig/* {
-		reverse_proxy flagpig:8486
+
+	# Expose only read-only flag fetches publicly. flagPig's mutation API and
+	# dashboard stay private on flagpig.railway.internal:8486.
+	@flagpig_read {
+		path /flagpig/api/flags
+		method GET HEAD OPTIONS
+	}
+	handle @flagpig_read {
+		uri strip_prefix /flagpig
+		reverse_proxy flagpig.railway.internal:8486
+	}
+	@flagpig_blocked path /flagpig /flagpig/*
+	handle @flagpig_blocked {
+		respond "forbidden" 403
 	}
 
 	@connection path /connection-gateway /connection-gateway/*
 	handle @connection {
 		uri strip_prefix /connection-gateway
-		reverse_proxy connection-gateway:8080
+		reverse_proxy connection-gateway.railway.internal:8080
 	}
 	@sync path /sync /sync/*
 	handle @sync {
 		uri strip_prefix /sync
-		reverse_proxy sync-service:8787
+		reverse_proxy sync-service.railway.internal:8787
 	}
 	@websocket path /websocket /websocket/*
 	handle @websocket {
 		uri strip_prefix /websocket
-		reverse_proxy websocket-service:6969
+		reverse_proxy websocket-service.railway.internal:6969
 	}
 
 	handle_path /static-file/* {
-		reverse_proxy static-file-service:8080
+		@static_file_api path /api/* /internal/*
+		handle @static_file_api {
+			reverse_proxy static-file-service.railway.internal:8080
+		}
+		@static_file_object {
+			method GET HEAD OPTIONS
+		}
+		handle @static_file_object {
+			@cdn_signed query Key-Pair-Id=*
+			uri @cdn_signed query {
+				-Signature
+				-Expires
+				-Key-Pair-Id
+			}
+			rewrite * /static-file-storage{uri}
+			reverse_proxy localstack.railway.internal:4566 {
+				header_down Access-Control-Allow-Origin *
+				header_down Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+			}
+		}
+		handle {
+			respond "forbidden" 403
+		}
 	}
-	handle_path /local-storage/* {
-		reverse_proxy localstack:4566
+
+	# Constrain public LocalStack access to browser S3 object prefixes only.
+	# Blocks root `/` (DynamoDB/KMS/SQS JSON-RPC), `/000000000000/*` (SQS queues),
+	# `/_localstack/*`, and any request carrying an AWS RPC target header.
+	@local_storage_s3 {
+		path /local-storage/doc-storage/* /local-storage/docx-upload/* /local-storage/macro-email-attachments/* /local-storage/static-file-storage/* /local-storage/bulk-upload-staging/* /local-storage/macro-call-recording-local/*
+		method GET HEAD PUT OPTIONS
+		not header X-Amz-Target *
+	}
+	handle @local_storage_s3 {
+		uri strip_prefix /local-storage
+		@cdn_signed query Key-Pair-Id=*
+		uri @cdn_signed query {
+			-Signature
+			-Expires
+			-Key-Pair-Id
+		}
+		reverse_proxy localstack.railway.internal:4566
+	}
+	@local_storage_blocked path /local-storage /local-storage/*
+	handle @local_storage_blocked {
+		respond "forbidden" 403
 	}
 
 	handle /app {
 		redir * /app/ 302
 	}
 	handle /app/* {
-		reverse_proxy web:8080
+		reverse_proxy web.railway.internal:8080
 	}
 	handle / {
 		redir * /app/ 302
 	}
 
 	handle {
-		reverse_proxy web:8080
+		reverse_proxy web.railway.internal:8080
 	}
 }

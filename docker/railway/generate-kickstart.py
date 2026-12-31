@@ -2,6 +2,10 @@
 """Write a FusionAuth kickstart for a self-hosted MacroHard instance.
 
 Secrets come from the environment. Nothing in this file is a live credential.
+Browser-facing OAuth/password login redirects require FusionAuth to be
+reachable at a public origin set as `FUSIONAUTH_PUBLIC_URL` on
+`authentication-service` (while server-to-server calls keep using private
+`FUSIONAUTH_BASE_URL=http://fusionauth.railway.internal:9011`).
 """
 
 import json
@@ -22,12 +26,12 @@ CLIENT_SECRET = os.environ["FUSIONAUTH_CLIENT_SECRET"]
 INTERNAL_KEY = os.environ["INTERNAL_API_SECRET_KEY"]
 ISSUER = os.environ.get("ISSUER", "macrohard.local")
 PUBLIC_ORIGIN = os.environ["FRONTEND_ORIGIN"].rstrip("/")
-SMTP_HOST = os.environ.get("SMTP_HOST", "mailpit")
+SMTP_HOST = os.environ.get("SMTP_HOST", "mailpit.railway.internal")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
 SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "NONE")
 MAIL_FROM = os.environ.get("MAIL_FROM", "noreply@macrohard.local")
 AUTH_WEBHOOK = os.environ.get(
-    "AUTH_WEBHOOK_BASE", "http://authentication-service:8080"
+    "AUTH_WEBHOOK_BASE", "http://authentication-service.railway.internal:8080"
 ).rstrip("/")
 ADMIN_EMAIL = os.environ.get("FUSIONAUTH_ADMIN_EMAIL", "admin@macrohard.local")
 ADMIN_PASSWORD = os.environ["FUSIONAUTH_ADMIN_PASSWORD"]
@@ -152,6 +156,7 @@ doc = {
                         "authorizedRedirectURLs": redirects,
                         "authorizedURLValidationPolicy": "AllowWildcards",
                         "logoutBehavior": "AllApplications",
+                        "logoutURL": f"{PUBLIC_ORIGIN}/app/login",
                         "generateRefreshTokens": True,
                         "requireClientAuthentication": False,
                     },

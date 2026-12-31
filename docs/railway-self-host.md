@@ -22,7 +22,7 @@ Railway stopped treating `railway.json` / `railway.toml` as the source of truth 
 | Gateway, web, authentication, document storage, sync, lexical, connection gateway, notification, contacts, static file, search processing, unfurl, image proxy | The browser workspace. |
 | Database migrator | `sqlx migrate run` before the API services start. |
 | flagPig | Feature flags without PostHog. |
-| Internal RPC certificates | Auth, document storage, email, and search refuse to start without `INTERNAL_RPC_CERTIFICATE`, `INTERNAL_RPC_PRIVATE_KEY`, and `INTERNAL_RPC_CA_BUNDLE`. |
+| Internal RPC certificates | Auth, document storage, email, calendar, search, event stream, agent harness, and Slack import workers require `INTERNAL_RPC_CERTIFICATE`, `INTERNAL_RPC_PRIVATE_KEY`, and `INTERNAL_RPC_CA_BUNDLE`. |
 
 ### Required for email, calendar, and agents
 
@@ -60,9 +60,9 @@ Hard external dependencies that stay paid or third-party if you turn the matchin
 3. Add a second Postgres database (or a second plugin) named `fusionauth` for FusionAuth only.
 4. Add the **Redis** plugin.
 5. Deploy **LocalStack**, **OpenSearch**, **Kafka**, and **Mailpit** (or point FusionAuth at real SMTP). Give LocalStack and OpenSearch volumes.
-6. Run `docker/railway/provision-localstack.sh` against LocalStack, or create the buckets and queues listed in that script.
-7. Generate internal RPC material with `ENVIRONMENT=local docker/railway/generate-internal-rpc.sh ./rpc-certs`. Put the CA bundle and each service leaf into that service's variables. Do not commit the PEMs. The certificate identity must match `ENVIRONMENT`.
-8. Deploy **FusionAuth** after its database is healthy. Kickstart runs once on an empty FusionAuth database.
+6. Run `docker/railway/provision-localstack.sh` against LocalStack to create all S3 buckets (with CORS), SQS queues (with FIFO and redrive attributes), DynamoDB tables (`bulk-upload`, `connection-gateway-table`, `static-file-metadata`), KMS aliases, and the `doc-storage` `s3:ObjectCreated:*` → `document-upload-finalizer-queue` notification.
+7. Generate internal RPC material with `ENVIRONMENT=local docker/railway/generate-internal-rpc.sh ./rpc-certs`. The script issues leaves for every RPC identity (`authentication-service`, `document-storage-service`, `email-service`, `calendar-service`, `search-processing-service`, `agent-harness-service`, `event-stream-service`, `slack-import-worker`, `code-execution-service`). Put the CA bundle and each service's leaf into that service's variables (`email-pubsub-workers` reuses the `email-service` leaf). Do not commit the PEMs. The certificate identity must match `ENVIRONMENT`.
+8. Deploy **FusionAuth** after its database is healthy and give it a public Railway domain (or expose its browser OAuth/login routes publicly) so browser redirects to `/oauth2/authorize` succeed; set `FUSIONAUTH_PUBLIC_URL=https://<fusionauth-domain>` on `authentication-service` while keeping `FUSIONAUTH_BASE_URL=http://fusionauth.railway.internal:9011` private. Kickstart runs once on an empty FusionAuth database.
 9. Run the **migrator** once against MacroDB. Wait for it to exit 0.
 10. Deploy the private API services and workers.
 11. Deploy **flagPig**, **web**, then **gateway**.
@@ -117,6 +117,7 @@ Point service discovery at Railway private DNS. Without these overrides, `ENVIRO
 | `OVERRIDE_UNFURL_SERVICE_URL` | `http://unfurl-service.railway.internal:8080` |
 | `OVERRIDE_IMAGE_PROXY_SERVICE_URL` | `http://image-proxy-service.railway.internal:8080` |
 | `OVERRIDE_STATIC_FILE_SERVICE_URL` | `http://static-file-service.railway.internal:8080` |
+| `OVERRIDE_STATIC_FILE_PUBLIC_URL` | `https://<gateway-domain>/static-file` |
 | `OVERRIDE_LEXICAL_SERVICE_URL` | `http://lexical-service.railway.internal:8096` |
 | `OVERRIDE_SYNC_SERVICE_URL` | `http://sync-service.railway.internal:8787` |
 | `OVERRIDE_AI_EDITING_WORKER_URL` | `http://ai-editing-worker.railway.internal:8933` |
@@ -155,7 +156,7 @@ Railway has no S3, OpenSearch, Kafka, or FusionAuth plugin. Run those as service
 | `localstack` | image `localstack/localstack:4` | image default | 4566, private | `/var/lib/localstack` | Enable `s3,sqs,dynamodb,kms`. Private only. |
 | `mailpit` | image `axllent/mailpit:v1.20` | image default | 1025 SMTP private, 8025 UI | none | Trial only. Replace with real SMTP before inviting the team. |
 | `fusionauth-db` | Postgres plugin or `postgres:16` | image default | 5432, private | yes | Database `fusionauth`. |
-| `fusionauth` | `docker/railway/fusionauth.Dockerfile` | image entrypoint | 9011, private | FusionAuth config volume | Kickstart is generated at boot from the variables below. |
+| `fusionauth` | `docker/railway/fusionauth.Dockerfile` | image entrypoint | 9011, public OAuth | FusionAuth config volume | Kickstart is generated at boot from the variables below. Set `FUSIONAUTH_PUBLIC_URL` to its public domain on `authentication-service`; keep `FUSIONAUTH_BASE_URL` on `fusionauth.railway.internal:9011`. |
 | `migrator` | `docker/railway/migrator.Dockerfile` | `/usr/local/bin/migrate` | none | none | One-shot. Restart policy: never. |
 
 FusionAuth variables:
@@ -173,7 +174,7 @@ FusionAuth variables:
 | `INTERNAL_API_SECRET_KEY` | yes | Webhook header. |
 | `FRONTEND_ORIGIN` | yes | Public gateway origin, known before first boot. |
 | `ISSUER` | yes | Tenant issuer. |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` | yes | `mailpit` / `1025` / `NONE` for a trial. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` | yes | `mailpit.railway.internal` / `1025` / `NONE` for a trial. |
 | `FUSIONAUTH_ADMIN_EMAIL` | yes | FusionAuth admin console user. |
 | `FUSIONAUTH_ADMIN_PASSWORD` | yes | That admin's password. Generate one. |
 | `AUTH_WEBHOOK_BASE` | yes | `http://authentication-service.railway.internal:8080` |
@@ -182,11 +183,11 @@ Migrator variables: `DATABASE_URL` only.
 
 ### Public edge
 
-| Service | Dockerfile | Start | Port | Public |
-| --- | --- | --- | --- | --- |
-| `gateway` | `docker/railway/gateway.Dockerfile` | image default | 8080 | yes |
-| `web` | `docker/railway/web.Dockerfile` | nginx default | 8080 | no |
-| `flagpig` | `docker/railway/flagpig.Dockerfile` | image default | 8486 | no |
+| Service | Dockerfile | Start | Port | Public | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `gateway` | `docker/railway/gateway.Dockerfile` | image default | 8080 | yes | Only exposes read-only `GET /flagpig/api/flags` and browser S3 bucket prefixes under `/local-storage/*` (blocking SQS, DynamoDB, KMS, and flagPig mutations). |
+| `web` | `docker/railway/web.Dockerfile` | nginx default | 8080 | no | Builds all ten browser WASM packages before bundling the SPA. |
+| `flagpig` | `docker/railway/flagpig.Dockerfile` | image default | 8486 | no | Mount a Railway volume at `/data` so overrides at `FLAGPIG_OVERRIDES=/data/feature-flags.json.local` persist across redeploys. Admin mutations stay private on `flagpig.railway.internal:8486`. |
 
 `web` build arguments are already in the Dockerfile: `VITE_SELF_HOST=true`, `VITE_FEATURE_FLAGS_SOURCE=flagpig`. The bundle calls the origin that served the page, so the gateway domain does not need to be baked in.
 
@@ -198,19 +199,19 @@ All use repository root, Dockerfile `docker/Dockerfile`, build arg `SERVICE_NAME
 
 | Railway service | `SERVICE_NAME` | Extra requirements |
 | --- | --- | --- |
-| `authentication-service` | `authentication_service` | FusionAuth URL, client id/secret, API key, Google/GitHub placeholders or real clients, Stripe stubs, `ACCOUNT_LINK_STATE_SECRET` (at least 32 bytes), `BASE_URL=https://<gateway-domain>`, `CURSOR_API_KEY_KMS_KEY_ID`, Macro API token key pair. RPC port 8445 private. |
-| `connection-gateway` | `connection_gateway_service` | Redis. |
-| `document-storage-service` | `document_storage_service` | Redis, S3, sync, lexical, CloudFront signer placeholders. RPC port 8447. |
+| `authentication-service` | `authentication_service` | `FUSIONAUTH_BASE_URL` (private) and `FUSIONAUTH_PUBLIC_URL` (public), client id/secret, API key, Google/GitHub placeholders or real clients, Stripe stubs, `ACCOUNT_LINK_STATE_SECRET` (at least 32 bytes), `BASE_URL=https://<gateway-domain>`, `CURSOR_API_KEY_KMS_KEY_ID=alias/macro-local-cursor-api-key`, `MICROSOFT_TOKEN_KMS_KEY_ID=alias/macro-local-microsoft-token`, Macro API token key pair. RPC port 8445 private. |
+| `connection-gateway` | `connection_gateway_service` | Redis, `CONNECTION_GATEWAY_TABLE=connection-gateway-table`. |
+| `document-storage-service` | `document_storage_service` | Redis, S3, `BULK_UPLOAD_REQUESTS_TABLE=bulk-upload`, sync, lexical, CloudFront signer placeholders. RPC port 8447. |
 | `contacts-service` | `contacts_service` | Postgres. |
 | `notification-service` | `notification_service` | Redis, `LAST_ONLINE_REDIS_URI`. |
 | `email-service` | `email_service` | Queues, attachment bucket, RPC port 8448. |
-| `calendar-service` | `calendar_service` | Postgres, Redis. |
-| `static-file-service` | `static_file_service` | S3 and DynamoDB table name. Health path `/api/health`. |
+| `calendar-service` | `calendar_service` | Postgres, Redis, `calendar-service` internal RPC leaf (`INTERNAL_RPC_CERTIFICATE` / `INTERNAL_RPC_PRIVATE_KEY`), `CALENDAR_SERVICE_BACKFILL_QUEUE`, `CALENDAR_REMINDER_DISPATCH_QUEUE`. |
+| `static-file-service` | `static_file_service` | S3 (`STATIC_STORAGE_BUCKET=static-file-storage`), `STATIC_FILE_SERVICE_DYNAMODB_TABLE_NAME=static-file-metadata`. Health path `/api/health`. |
 | `search-processing-service` | `search_processing_service` | OpenSearch, lexical. RPC port 8446. |
 | `unfurl-service` | `unfurl_service` | none beyond shared config the binary requires. |
 | `image-proxy-service` | `image_proxy_service` | none beyond shared config the binary requires. |
-| `event-stream-service` | `event_stream_service` | Redis. |
-| `agent-harness-service` | `agent_harness_service` | Kafka, LLM key placeholders, Pipedream placeholders, `MCP_CREDENTIALS_KEY_SECRET_NAME`. |
+| `event-stream-service` | `event_stream_service` | Redis, `event-stream-service` internal RPC leaf. |
+| `agent-harness-service` | `agent_harness_service` | Kafka, `agent-harness-service` internal RPC leaf, LLM key placeholders, Pipedream placeholders, `MCP_CREDENTIALS_KEY_SECRET_NAME`, `DOCX_DOCUMENT_UPLOAD_BUCKET=docx-upload`, `AGENT_SESSION_CHANGES_BUCKET=agent-session-changes`, `TEAMMATE_RUNTIME_BUCKET=local-teammate-runtime`, `GITHUB_PULL_REQUEST_PATCH_BUCKET=github-pull-request-patches`. |
 | `sync-service` | Dockerfile `docker/sync-service.Dockerfile` | Port 8787. Volume for `/app/.wrangler/state`. Secrets `INTERNAL_API_SECRET_KEY`, `DOCUMENT_PERMISSIONS_SECRET`, `DSS_INTERNAL_AUTH_KEY`. |
 | `lexical-service` | Dockerfile `docker/lexical-service.local.Dockerfile` | Port 8096. `INTERNAL_AUTH_KEY`, `SYNC_SERVICE_AUTH_KEY`, `SYNC_SERVICE_URL`. |
 | `websocket-service` | Dockerfile `docker/websocket-service.Dockerfile` | Port 6969. |
@@ -218,7 +219,7 @@ All use repository root, Dockerfile `docker/Dockerfile`, build arg `SERVICE_NAME
 | `document-upload-finalizer` | `document_upload_finalizer_local_worker` | No public port. `DOCUMENT_UPLOAD_FINALIZER_QUEUE_URL`. |
 | `email-pubsub-workers` | `pubsub_workers` | No public port. Needed for mailbox sync. |
 
-Auth service boot variables that the local stack stubs, and that a self-host must still set to non-empty placeholders if the integration is unused: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_IDP_ID`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET_KEY`, `FUSIONAUTH_BASE_URL=http://fusionauth.railway.internal:9011`, `FUSIONAUTH_OAUTH_REDIRECT_URI=https://<gateway-domain>/auth/oauth/redirect`.
+Auth service boot variables that the local stack stubs, and that a self-host must still set to non-empty placeholders if the integration is unused: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_IDP_ID`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET_KEY`, `FUSIONAUTH_BASE_URL=http://fusionauth.railway.internal:9011`, `FUSIONAUTH_PUBLIC_URL=https://<fusionauth-domain>`, `FUSIONAUTH_OAUTH_REDIRECT_URI=https://<gateway-domain>/auth/oauth/redirect`.
 
 Document storage also needs the bucket env names from the local catalog: `DOCUMENT_STORAGE_BUCKET=doc-storage`, `STATIC_STORAGE_BUCKET=static-file-storage`, and the queue URLs created by the provision script.
 
@@ -233,7 +234,7 @@ There is no separate Macro admin role to seed.
 3. Read the six-digit code from Mailpit (`https://<mailpit-domain>` if you published it) or from the real inbox once SMTP is configured.
 4. Finish onboarding and create the team. The first account that creates the team is the team owner.
 
-The FusionAuth admin user (`FUSIONAUTH_ADMIN_EMAIL`) is only for the FusionAuth console on port 9011. Keep that console private.
+The FusionAuth admin user (`FUSIONAUTH_ADMIN_EMAIL`) is only for the FusionAuth console on port 9011. Protect the console with a strong password (or place a thin proxy in front of FusionAuth that exposes only `/oauth2/*`, `/login*`, `/password/*`, `/email/*`, `/js/*`, `/css/*`, `/images/*` while keeping `/admin` private).
 
 To add teammates, invite them from team settings or have them sign in with their own email. Passwordless login creates the Macro user on first successful code.
 
