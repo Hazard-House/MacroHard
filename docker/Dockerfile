@@ -33,6 +33,23 @@ RUN cargo build --release --bin ${SERVICE_NAME} && \
     : > /app/code_sandbox_spawner; \
   fi
 
+# Stage code-execution assets outside the runner so non-code-execution images
+# never contain Deno, sandbox binaries, or the entrypoint script. Railway only
+# supports cache mounts, so use COPY in this helper stage instead of bind or
+# stage mounts.
+FROM debian:trixie-slim AS code-exec-assets
+ARG SERVICE_NAME
+COPY --from=deno /usr/bin/deno /tmp/deno
+COPY --from=builder /app/code_sandbox_init /app/code_sandbox_spawner /tmp/
+COPY docker/code_execution_service/entrypoint.sh /tmp/code-execution-entrypoint.sh
+RUN mkdir -p /staged/bin /staged/app && \
+  if [ "$SERVICE_NAME" = "code_execution_service" ]; then \
+    install -m 755 /tmp/deno /staged/bin/deno && \
+    install -m 755 /tmp/code_sandbox_init /staged/app/code_sandbox_init && \
+    install -m 755 /tmp/code_sandbox_spawner /staged/app/code_sandbox_spawner && \
+    install -m 755 /tmp/code-execution-entrypoint.sh /staged/app/code-execution-entrypoint.sh; \
+  fi
+
 # Create slim runner to run the service
 FROM debian:trixie-slim AS runner
 ARG SERVICE_NAME
@@ -60,20 +77,13 @@ RUN if [ "$SERVICE_NAME" = "agent_harness_service" ]; then \
 # bubblewrap sandbox (docker/code_execution_service/entrypoint.sh,
 # docs/architecture/code-execution.md); the agent harness never has Deno.
 # util-linux (setpriv, for the entrypoint) is already in the base image.
-# Railway only supports cache mounts, so copy the staged files in instead of
-# bind-mounting them from other stages or the build context.
-COPY --from=deno /usr/bin/deno /tmp/deno
-COPY --from=builder /app/code_sandbox_init /app/code_sandbox_spawner /tmp/
-COPY docker/code_execution_service/entrypoint.sh /tmp/code-execution-entrypoint.sh
+COPY --from=code-exec-assets /staged/bin/ /usr/local/bin/
+COPY --from=code-exec-assets /staged/app/ /app/
 RUN if [ "$SERVICE_NAME" = "code_execution_service" ]; then \
     apt-get update \
     && apt-get install -y --no-install-recommends bubblewrap libseccomp2 \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* \
-    && install -m 755 /tmp/deno /usr/local/bin/deno \
-    && install -m 755 /tmp/code_sandbox_init /app/code_sandbox_init \
-    && install -m 755 /tmp/code_sandbox_spawner /app/code_sandbox_spawner \
-    && install -m 755 /tmp/code-execution-entrypoint.sh /app/code-execution-entrypoint.sh; \
+    && rm -rf /var/lib/apt/lists/*; \
   fi
 
 ENV PORT=8080

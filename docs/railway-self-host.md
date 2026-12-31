@@ -17,7 +17,7 @@ Railway stopped treating `railway.json` / `railway.toml` as the source of truth 
 | FusionAuth and its own Postgres | Passwordless email-code login. |
 | SMTP | FusionAuth sends the login code. Mailpit is only for a private trial. |
 | LocalStack, or S3/R2 plus SQS-compatible queues and DynamoDB | Documents, static files, upload finalization. The code talks the AWS APIs. |
-| OpenSearch 3.5 with `analysis-icu` | Workspace search. Image: `infra/local/opensearch/Dockerfile`. |
+| OpenSearch 3.5 with `analysis-icu` | Workspace search. Image: `docker/railway/opensearch.Dockerfile`. |
 | Kafka | Agent harness and several workers. |
 | Gateway, web, authentication, document storage, sync, lexical, connection gateway, notification, contacts, static file, search processing, unfurl, image proxy | The browser workspace. |
 | Database migrator | `sqlx migrate run` before the API services start. |
@@ -151,8 +151,8 @@ Railway has no S3, OpenSearch, Kafka, or FusionAuth plugin. Run those as service
 
 | Service | Root / Dockerfile | Start | Port | Volume | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `search` | `infra/local/opensearch/Dockerfile` | image default | 9200, private | `/usr/share/opensearch/data` | Set `discovery.type=single-node`, `OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m`, `DISABLE_INSTALL_DEMO_CONFIG=true`. Private only. |
-| `kafka` | image `apache/kafka:3.9.1` | image default | 9092, private | `/var/lib/kafka/data` | Single-node KRaft. Advertise the private hostname. |
+| `search` | `docker/railway/opensearch.Dockerfile` | image default | 9200, private | `/usr/share/opensearch/data` | Runs as `root` so Railway's root-owned volume is writable. Set `discovery.type=single-node`, `OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m`, `DISABLE_INSTALL_DEMO_CONFIG=true`. Private only. |
+| `kafka` | `docker/railway/kafka.Dockerfile` | image default | 9092, private | `/var/lib/kafka/data` | Single-node KRaft (`apache/kafka:3.9.1` running as `root` so Railway's root-owned volume is writable). Advertise the private hostname. |
 | `localstack` | image `localstack/localstack:4` | image default | 4566, private | `/var/lib/localstack` | Enable `s3,sqs,dynamodb,kms`. Private only. |
 | `mailpit` | image `axllent/mailpit:v1.20` | image default | 1025 SMTP private, 8025 UI | none | Trial only. Replace with real SMTP before inviting the team. |
 | `fusionauth-db` | Postgres plugin or `postgres:16` | image default | 5432, private | yes | Database `fusionauth`. |

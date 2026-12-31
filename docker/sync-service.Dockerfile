@@ -43,18 +43,15 @@ RUN cd services/sync_service && npm ci
 # Copy bebop schema and generate typescript bindings
 RUN cd services/sync_service/bebop && npx bebopc build
 
-# Build the actual application. The workspace context changes whenever a
-# dependent Rust crate changes; preserve Cargo's target cache across those
-# BuildKit layer invalidations so branch reconciliation stays incremental.
+# Build the actual application without BuildKit cache mounts (Railway requires
+# cache mount ids prefixed with its service id, so Cargo and worker-build run
+# fresh per build rather than incrementally across BuildKit invalidations).
 # worker-build downloads wasm-opt, esbuild and wasm-bindgen on first use, once
-# and without retrying, so one slow download failed the build. They are
-# fetched first, with retries, into the cache worker-build looks in, kept
-# between builds and used by one build at a time: wasm-opt and esbuild at the
-# versions worker-build 0.8.1 pins (bump them with it), wasm-bindgen at the
-# version Cargo.lock holds. A tool is unpacked beside its place and moved in
-# whole, so an interrupted build leaves none half written.
-# Railway requires cache mount ids prefixed with its service id, so this build
-# runs without cache mounts.
+# and without retrying, so one slow download fails the build. Pre-fetch them
+# with retries into /root/.cache/worker-build before invoking worker-build:
+# wasm-opt and esbuild at the versions worker-build 0.8.1 pins (bump them with
+# it), and wasm-bindgen at the version Cargo.lock holds. Each tool is unpacked
+# beside its target directory and moved in whole.
 RUN <<'EOF'
 set -eu
 arch="$(uname -m)"
