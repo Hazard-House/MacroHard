@@ -83,8 +83,10 @@ const serverHostRemote = Object.fromEntries(
 // the static bundle Caddy serves works unchanged on any host that reaches the
 // proxy — localhost, a tunnel URL, a preview domain. (globalThis.location
 // exists in both windows and workers.)
-const rawLocalBackendOrigin: string | undefined = import.meta.env
-  .VITE_LOCAL_BACKEND_ORIGIN;
+const selfHosted = import.meta.env.VITE_SELF_HOST === 'true';
+const rawLocalBackendOrigin: string | undefined = selfHosted
+  ? (import.meta.env.VITE_PUBLIC_ORIGIN ?? 'same-origin')
+  : import.meta.env.VITE_LOCAL_BACKEND_ORIGIN;
 const proxyOrigin: string | undefined =
   rawLocalBackendOrigin === 'same-origin'
     ? globalThis.location?.origin
@@ -109,10 +111,20 @@ function resolveProxyOrigin(configured: string | undefined) {
 
 // Unit tests (MODE `test`) choose local servers the same way, so a test can
 // stub VITE_LOCAL_SERVERS (e.g. to read flags from a fake flagPig).
-export const SERVER_HOSTS: Servers =
-  import.meta.env.MODE === 'development' || import.meta.env.MODE === 'test'
+export const SERVER_HOSTS: Servers = selfHosted
+  ? (selfHostServers() ?? serverHostRemote)
+  : import.meta.env.MODE === 'development' || import.meta.env.MODE === 'test'
     ? selectLocalServers()
     : serverHostRemote;
+
+function selfHostServers(): Servers | undefined {
+  const servers = proxyServers();
+  if (!servers || !proxyOrigin) return undefined;
+  return {
+    ...servers,
+    'auth-logout': `${proxyOrigin}/app/login`,
+  };
+}
 
 /**
  * The app talks to a self-contained local stack (`run_local`, `just stack`)
@@ -221,6 +233,9 @@ function selectSyncServiceHost():
       worker: `https://${overrideHost}`,
       ws: `wss://${overrideHost}`,
     };
+  }
+  if (selfHosted && proxyOrigin && wsProxyOrigin) {
+    return { worker: `${proxyOrigin}/sync`, ws: `${wsProxyOrigin}/sync` };
   }
   if (import.meta.env.MODE !== 'development') {
     return syncServiceHostRemote;

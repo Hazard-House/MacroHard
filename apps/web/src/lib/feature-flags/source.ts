@@ -86,7 +86,7 @@ function createConfiguredSource(): FeatureFlagSource {
   const host = SERVER_HOSTS.flagpig;
   if (!host) {
     throw new Error(
-      'VITE_FEATURE_FLAGS_SOURCE=flagpig needs a local flagPig: set VITE_LOCAL_SERVERS to ALL or list flagpig'
+      'VITE_FEATURE_FLAGS_SOURCE=flagpig needs flagPig on this origin: set VITE_LOCAL_SERVERS=ALL (or include flagpig) for development, or VITE_SELF_HOST=true for self-hosted production'
     );
   }
   return createFlagPigFlagSource({ host });

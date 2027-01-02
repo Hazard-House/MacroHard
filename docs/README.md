@@ -7,6 +7,7 @@
 | [`architecture/`](architecture/) | How shipped systems work today. |
 | [`design/`](design/) | Proposals, plans, and audits; check each doc's status. |
 | [`runbooks/`](runbooks/) | Rollouts, migrations, imports, demos, and the response steps that prod alerts link to. |
+| [`railway-self-host.md`](railway-self-host.md) | Self-host MacroHard on Railway: services, plugins, env, and first admin. |
 | [`agent-guide/`](agent-guide/) | How browser agents operate the app, not how to develop it. |
 
 Docs that belong to one app, service, or crate live next to its code.

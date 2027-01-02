@@ -564,3 +564,63 @@ describe('mobile email signup attribution', () => {
     expect(mobileEmailPersonProperties()?.set.utm_source).toBe('facebook');
   });
 });
+
+describe('self-hosted analytics', () => {
+  it('skips GA and Meta without throwing when gtag and fbq are undefined, and still calls custom PostHog', async () => {
+    vi.stubEnv('VITE_SELF_HOST', 'true');
+    vi.stubEnv('VITE_POSTHOG_API_KEY', 'custom-key');
+    vi.stubEnv('VITE_POSTHOG_HOST', 'https://posthog.example.com');
+    vi.stubGlobal('gtag', undefined);
+    vi.stubGlobal('fbq', undefined);
+    mocks.metaHost = 'macro.com';
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { analytics } = await import('./analytics');
+
+    expect(hasMetaPixel()).toBe(false);
+    expect(document.head.innerHTML).not.toContain('googletagmanager.com');
+    expect(mocks.init).toHaveBeenCalledWith(
+      'custom-key',
+      expect.objectContaining({
+        api_host: 'https://posthog.example.com',
+        ui_host: 'https://posthog.example.com',
+      })
+    );
+    expect(
+      mocks.init.mock.calls[0][1].prepare_external_dependency_script
+    ).toBeUndefined();
+
+    analytics.track('self_host_event', {}, ['ga', 'meta-pixel', 'posthog']);
+    analytics.trackGoogleConversion('signup');
+    analytics.identify('user-1', { email: 'user@example.com' });
+    analytics.pageView('Inbox');
+    analytics.reset();
+
+    expect(mocks.capture).toHaveBeenCalledWith(
+      'self_host_event',
+      expect.any(Object),
+      undefined
+    );
+    expect(mocks.identify).toHaveBeenCalledWith('user-1', {
+      email: 'user@example.com',
+    });
+    expect(mocks.capture).toHaveBeenCalledWith(
+      '$pageview',
+      expect.objectContaining({ $title: 'Inbox' })
+    );
+    expect(mocks.reset).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('does not initialize PostHog when VITE_SELF_HOST=true and VITE_POSTHOG_HOST is unset', async () => {
+    vi.stubEnv('VITE_SELF_HOST', 'true');
+    vi.stubEnv('VITE_POSTHOG_API_KEY', 'placeholder');
+    vi.stubEnv('VITE_POSTHOG_HOST', '');
+    vi.stubGlobal('gtag', undefined);
+    vi.stubGlobal('fbq', undefined);
+
+    await import('./analytics');
+
+    expect(mocks.init).not.toHaveBeenCalled();
+  });
+});

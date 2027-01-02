@@ -1,0 +1,53 @@
+# Rust service images build from the repository root (`docker/Dockerfile`).
+# Unlike the default context, these builds need `packages/`: some crate build
+# scripts read `packages/starter-agent` and the code-mode SDK sources.
+.git
+.jj
+.agents
+.cursor
+.claude/.local
+.pi/outputs
+/infra/local/generated
+
+/agents
+/js
+/rust
+
+# Exclude app sources and non-workspace apps (like apps/docs) while keeping
+# the workspace manifests and patch files required by `bun install --frozen-lockfile`.
+/apps/*
+!/apps/marketing
+/apps/marketing/*
+!/apps/marketing/package.json
+!/apps/web
+/apps/web/*
+!/apps/web/package.json
+!/apps/web/patches
+
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/.dev.vars*
+
+**/node_modules
+**/target
+**/dist
+# Do not ignore **/build: Rust modules live in directories named build
+# (for example crates/engines/illustrator/illustrator_engine/src/build).
+**/.wrangler
+**/test-results
+**/playwright-report
+**/coverage
+**/.cache
+**/.vite
+**/*.tsbuildinfo
+**/*.log
+
+**/.DS_Store
+**/.idea
+**/.vscode
+**/*.swp
+**/*.swo

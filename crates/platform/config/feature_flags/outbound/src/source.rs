@@ -69,8 +69,8 @@ impl FlagSettings {
     /// `FEATURE_FLAGS_REFRESH_SECS` (unset: each reader's own interval) and
     /// its `environment`, which is also sent to PostHog as the `environment`
     /// person property. The origins come from [`PosthogUrl`] and
-    /// [`FlagPigUrl`]. flagPig runs only in local stacks: any other
-    /// environment refuses it.
+    /// [`FlagPigUrl`]. flagPig runs in local stacks and self-hosted deploys
+    /// (`MACRO_SELF_HOST=true`): other environments refuse it.
     pub fn new(
         source: FlagsSource,
         refresh_secs: Option<NonZeroU64>,
@@ -95,9 +95,12 @@ impl FlagSettings {
         flagpig: String,
         environment: Environment,
     ) -> Result<Self, Report> {
-        if source == FlagsSource::FlagPig && !matches!(environment, Environment::Local) {
+        if source == FlagsSource::FlagPig
+            && !matches!(environment, Environment::Local)
+            && !macro_env::self_hosted()
+        {
             return Err(rootcause::report!(
-                "FEATURE_FLAGS_SOURCE=flagpig is for local stacks only, not {environment:?}"
+                "FEATURE_FLAGS_SOURCE=flagpig is for local stacks and self-hosted deploys, not {environment:?}"
             ));
         }
         Ok(Self {

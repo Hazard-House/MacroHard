@@ -1,0 +1,43 @@
+# Self-hosted web image builds from the repository root (`docker/railway/web.Dockerfile`).
+# Unlike the root `.dockerignore`, this build needs `apps/`, `packages/`, and the
+# Rust workspace (`crates/`, `services/`, `Cargo.toml`, `Cargo.lock`) to compile
+# the ten browser WASM packages before bundling `apps/web`.
+.git
+.jj
+.agents
+.cursor
+.claude/.local
+.pi/outputs
+/infra/local/generated
+
+/agents
+/js
+/rust
+
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/.dev.vars*
+
+**/node_modules
+**/target
+**/dist
+# Do not ignore **/build: Rust modules live in directories named build
+# (for example crates/engines/illustrator/illustrator_engine/src/build).
+**/.wrangler
+**/test-results
+**/playwright-report
+**/coverage
+**/.cache
+**/.vite
+**/*.tsbuildinfo
+**/*.log
+
+**/.DS_Store
+**/.idea
+**/.vscode
+**/*.swp
+**/*.swo

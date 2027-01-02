@@ -187,10 +187,14 @@ function setFlagEnvironment(
 const initializePosthog = (instance: PostHog) => {
   const key = import.meta.env.VITE_POSTHOG_API_KEY;
   if (!key) return;
+  const selfHosted = import.meta.env.VITE_SELF_HOST === 'true';
+  const selfHost = import.meta.env.VITE_POSTHOG_HOST;
+  // A self-hosted build must not send events to Macro Inc's PostHog proxy.
+  if (selfHosted && !selfHost) return;
 
   instance.init(key, {
-    api_host: 'https://macro-prox.macroverse.workers.dev/i/ph',
-    ui_host: 'https://us.posthog.com',
+    api_host: selfHost ?? 'https://macro-prox.macroverse.workers.dev/i/ph',
+    ui_host: selfHost ?? 'https://us.posthog.com',
     defaults: '2026-01-30',
     // Scroll depth listens to every scroll in the app (capture phase) and
     // reads window geometry, forcing a layout per scroll. The app shell never
@@ -201,16 +205,22 @@ const initializePosthog = (instance: PostHog) => {
     custom_campaign_params: ['signup_flow'],
     // Runs before the first `/flags` request.
     loaded: setFlagEnvironment,
-    prepare_external_dependency_script: (script) => {
-      const url = new URL(script.src);
+    ...(!selfHost
+      ? {
+          prepare_external_dependency_script: (script) => {
+            const url = new URL(script.src);
 
-      if (url.pathname.endsWith(`/static/${POSTHOG_RECORDER_SCRIPT_NAME}`)) {
-        url.pathname = `/i/ph/static/${POSTHOG_RECORDER_PROXY_SCRIPT_NAME}`;
-        script.src = url.toString();
-      }
+            if (
+              url.pathname.endsWith(`/static/${POSTHOG_RECORDER_SCRIPT_NAME}`)
+            ) {
+              url.pathname = `/i/ph/static/${POSTHOG_RECORDER_PROXY_SCRIPT_NAME}`;
+              script.src = url.toString();
+            }
 
-      return script;
-    },
+            return script;
+          },
+        }
+      : {}),
     before_send: (cr) => {
       // Call URLs are bearer capabilities and meeting content must not replay.
       if (isPrivateCallPage()) return null;
@@ -257,18 +267,20 @@ const createAnalytics = () => {
   const posthog = new PostHog();
 
   const disabled = import.meta.env.DEV === true;
+  const selfHosted = import.meta.env.VITE_SELF_HOST === 'true';
+  const googleAnalyticsEnabled = !selfHosted;
   // Meta can submit events through hidden frames. Native navigation handlers
   // can mistake those loads for external links and open the system browser.
   // The production pixel stays off dev, preview, and staging hosts even when
   // this bundle was built for production.
   const metaPixelEnabled =
-    !isTauri() && isProductionMetaHost(window.location.hostname);
+    !selfHosted && !isTauri() && isProductionMetaHost(window.location.hostname);
 
   const initializeProviders = () => {
     if (disabled) return;
 
     if (!isPrivateCallPage()) {
-      tryInitialize(initializeGoogleAnalytics);
+      if (googleAnalyticsEnabled) tryInitialize(initializeGoogleAnalytics);
       if (metaPixelEnabled) tryInitialize(initializeMetaPixel);
     }
     tryInitialize(() => initializePosthog(posthog));
@@ -293,6 +305,7 @@ const createAnalytics = () => {
     try {
       match(provider)
         .with('ga', () => {
+          if (!googleAnalyticsEnabled) return;
           gtag('event', event, enriched);
         })
         .with('meta-pixel', () => {
@@ -375,7 +388,7 @@ const createAnalytics = () => {
     action: GoogleConversionAction,
     data?: { value?: number; currency?: string; transaction_id?: string }
   ) => {
-    if (disabled) return;
+    if (disabled || !googleAnalyticsEnabled) return;
 
     try {
       gtag('event', 'conversion', {
@@ -435,11 +448,13 @@ const createAnalytics = () => {
     };
 
     try {
-      gtag('config', GA_ID, {
-        user_id: userID,
-        ...(email && { email }),
-        ...(rest.os && { os: rest.os }),
-      });
+      if (googleAnalyticsEnabled) {
+        gtag('config', GA_ID, {
+          user_id: userID,
+          ...(email && { email }),
+          ...(rest.os && { os: rest.os }),
+        });
+      }
 
       if (metaPixelEnabled) {
         fbq('init', '639142540393286', {
@@ -535,7 +550,9 @@ const createAnalytics = () => {
     if (disabled) return;
 
     try {
-      gtag('config', GA_ID, { user_id: undefined });
+      if (googleAnalyticsEnabled) {
+        gtag('config', GA_ID, { user_id: undefined });
+      }
 
       // `posthog.reset()` clears the persisted groups.
       syncedTeamGroupKey = undefined;
@@ -562,13 +579,15 @@ const createAnalytics = () => {
     const environment = getEnvironment();
 
     try {
-      gtag('event', 'page_view', {
-        [DEVICE_PROPERTY]: deviceType,
-        [ENVIRONMENT_PROPERTY]: environment,
-        page_title: pageTitle,
-        page_location: pageLocation,
-        page_path: pagePath,
-      });
+      if (googleAnalyticsEnabled) {
+        gtag('event', 'page_view', {
+          [DEVICE_PROPERTY]: deviceType,
+          [ENVIRONMENT_PROPERTY]: environment,
+          page_title: pageTitle,
+          page_location: pageLocation,
+          page_path: pagePath,
+        });
+      }
 
       if (metaPixelEnabled) {
         fbq('track', 'PageView', {

@@ -51,7 +51,25 @@ impl Environment {
     pub fn new_or_prod() -> Self {
         Self::new_from_env().unwrap_or(Environment::Production)
     }
+}
 
+/// Whether this process is a self-hosted deployment (`MACRO_SELF_HOST=true`).
+///
+/// Self-hosted instances keep Macro Inc hosted defaults from applying: cookies
+/// stay on the deploy host, signup does not open a Macro support channel, and
+/// flagPig may serve feature flags outside a local stack.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "MACRO_SELF_HOST is a deploy switch, not a Doppler secret"
+)]
+pub fn self_hosted() -> bool {
+    matches!(
+        std::env::var("MACRO_SELF_HOST").ok().as_deref(),
+        Some("true" | "1" | "yes")
+    )
+}
+
+impl Environment {
     /// Convert the environment variable into a doppler slug
     pub fn to_doppler_slug(self) -> String {
         match self {

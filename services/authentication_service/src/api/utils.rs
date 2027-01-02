@@ -10,6 +10,7 @@ use {email_core::ports::FirstInboxProvisionOutcome, email_core::ports::FirstInbo
 maybe_env_vars! {
     struct FrontendPort;
     struct FrontendOrigin;
+    struct CookieDomain;
 }
 
 /// Generates a random 25 character session code
@@ -47,29 +48,66 @@ pub fn generate_session_code() -> String {
     code_chars.into_iter().collect()
 }
 
-/// Returns the default redirect url based on the environment
-pub fn default_redirect_url() -> Url {
-    match Environment::new_or_prod() {
+fn resolve_default_redirect_url(
+    environment: Environment,
+    frontend_origin: Option<&str>,
+    frontend_port: Option<&str>,
+    self_hosted: bool,
+) -> Url {
+    let parse_origin = |origin: &str, append_app_path: bool| -> Url {
+        let mut url = origin
+            .parse::<Url>()
+            .unwrap_or_else(|_| panic!("FRONTEND_ORIGIN must be a URL, got {origin}"));
+        if append_app_path && url.path() == "/" {
+            url.set_path("/app");
+        }
+        url
+    };
+
+    match environment {
         Environment::Local => {
-            if let Some(origin) = FrontendOrigin::new() {
-                return origin.parse().unwrap_or_else(|_| {
-                    panic!("FRONTEND_ORIGIN must be a URL, got {}", origin.as_ref())
-                });
+            if let Some(origin) = frontend_origin {
+                return parse_origin(origin, self_hosted);
             }
-            let port = FrontendPort::new()
-                .map(|port| port.to_string())
-                .unwrap_or_else(|| "3000".to_string());
+            let port = frontend_port.unwrap_or("3000");
             format!("http://localhost:{port}").parse().unwrap()
         }
         Environment::Develop => "https://dev.macro.com/app".parse().unwrap(),
-        Environment::Production => "https://macro.com/app".parse().unwrap(),
+        Environment::Production => {
+            if let Some(origin) = frontend_origin {
+                return parse_origin(origin, true);
+            }
+            "https://macro.com/app".parse().unwrap()
+        }
     }
 }
 
-fn domain<'a>() -> Option<&'a str> {
+/// Returns the default redirect url based on the environment
+pub fn default_redirect_url() -> Url {
+    let origin = FrontendOrigin::new();
+    let port = FrontendPort::new();
+    resolve_default_redirect_url(
+        Environment::new_or_prod(),
+        origin.as_ref().map(|o| o.as_ref()),
+        port.as_ref().map(|p| p.as_ref()),
+        macro_env::self_hosted(),
+    )
+}
+
+fn domain() -> Option<String> {
+    if let Some(domain) = CookieDomain::new() {
+        let domain = domain.as_ref().trim();
+        if domain.is_empty() || domain.eq_ignore_ascii_case("none") {
+            return None;
+        }
+        return Some(domain.to_string());
+    }
+    if macro_env::self_hosted() {
+        return None;
+    }
     match Environment::new_or_prod() {
         Environment::Local => None,
-        Environment::Production | Environment::Develop => Some("macro.com"),
+        Environment::Production | Environment::Develop => Some("macro.com".to_string()),
     }
 }
 
@@ -82,7 +120,6 @@ fn same_site() -> SameSite {
 
 pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
     let same_site = same_site();
-    let domain = domain();
     let access_token_cookie_name = match Environment::new_or_prod() {
         Environment::Production => MACRO_ACCESS_TOKEN_COOKIE.to_string(),
         Environment::Develop => format!("dev-{MACRO_ACCESS_TOKEN_COOKIE}"),
@@ -96,7 +133,7 @@ pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
     cookie.set_secure(true);
     cookie.set_http_only(true);
     cookie.set_same_site(same_site);
-    if let Some(domain) = domain {
+    if let Some(domain) = domain() {
         cookie.set_domain(domain);
     }
     cookie.set_path("/");
@@ -108,7 +145,6 @@ pub fn create_access_token_cookie(token: &str) -> Cookie<'static> {
 
 pub fn create_refresh_token_cookie(token: &str) -> Cookie<'static> {
     let same_site = same_site();
-    let domain = domain();
     let refresh_token_cookie_name = match Environment::new_or_prod() {
         Environment::Production => MACRO_REFRESH_TOKEN_COOKIE.to_string(),
         Environment::Develop => format!("dev-{MACRO_REFRESH_TOKEN_COOKIE}"),
@@ -121,7 +157,7 @@ pub fn create_refresh_token_cookie(token: &str) -> Cookie<'static> {
     cookie.set_secure(true);
     cookie.set_http_only(true);
     cookie.set_same_site(same_site);
-    if let Some(domain) = domain {
+    if let Some(domain) = domain() {
         cookie.set_domain(domain);
     }
     cookie.set_path("/");
@@ -178,4 +214,53 @@ pub fn spawn_first_inbox_provision(ctx: &ApiContext, access_token: &str) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_redirect_url_appends_app_path_for_bare_origin_in_production_and_self_host() {
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Production,
+                Some("https://macrohard.example"),
+                None,
+                false,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Production,
+                Some("https://macrohard.example/app"),
+                None,
+                false,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Local,
+                Some("https://macrohard.example"),
+                None,
+                true,
+            )
+            .as_str(),
+            "https://macrohard.example/app"
+        );
+        assert_eq!(
+            resolve_default_redirect_url(
+                Environment::Local,
+                Some("http://localhost:3000"),
+                None,
+                false,
+            )
+            .as_str(),
+            "http://localhost:3000/"
+        );
+    }
 }

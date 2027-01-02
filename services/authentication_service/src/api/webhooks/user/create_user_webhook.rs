@@ -708,31 +708,33 @@ fn spawn_human_signup_content(ctx: &ApiContext, user_id: &str, email: &str) {
     // marketing audience, triggers the welcome sequence, and is the exit
     // condition for the mobile-lead nurture sequence — so a lead who converts
     // stops being asked to sign up. Fire-and-forget: a Loops failure must never
-    // block user creation.
-    tokio::spawn({
-        let loops_client = ctx.loops_client.clone();
-        let email = loops_client::normalize_email(email);
-        let user_id = user_id.clone();
-        async move {
-            let _ = loops_client
-                .send_event(
-                    &email,
-                    "user_registered",
-                    &serde_json::json!({
-                        "signupStage": "registered",
-                        "hasAccount": true,
-                        "source": "macro-signup",
-                    }),
-                    Some(&format!("user-registered-{user_id}")),
-                )
-                .await
-                .inspect(|_| tracing::info!("sent Loops user_registered event"))
-                .inspect_err(
-                    |e| tracing::error!(error=?e, "failed to send Loops user_registered event"),
-                );
-        }
-        .in_current_span()
-    });
+    // block user creation. Skipped on self-hosted deploys.
+    if !macro_env::self_hosted() {
+        tokio::spawn({
+            let loops_client = ctx.loops_client.clone();
+            let email = loops_client::normalize_email(email);
+            let user_id = user_id.clone();
+            async move {
+                let _ = loops_client
+                    .send_event(
+                        &email,
+                        "user_registered",
+                        &serde_json::json!({
+                            "signupStage": "registered",
+                            "hasAccount": true,
+                            "source": "macro-signup",
+                        }),
+                        Some(&format!("user-registered-{user_id}")),
+                    )
+                    .await
+                    .inspect(|_| tracing::info!("sent Loops user_registered event"))
+                    .inspect_err(
+                        |e| tracing::error!(error=?e, "failed to send Loops user_registered event"),
+                    );
+            }
+            .in_current_span()
+        });
+    }
 
     // Seed the starter documents (the "Macro how to guide" and the starter
     // tasks it links to, with the guide pinned to the new user's sidebar
@@ -759,6 +761,11 @@ fn spawn_human_signup_content(ctx: &ApiContext, user_id: &str, email: &str) {
             };
 
             initialize_starter_docs_with_retries(&document_storage_rpc_client, &owner_id).await;
+
+            // A self-hosted instance has no Macro Inc support roster to add.
+            if macro_env::self_hosted() {
+                return;
+            }
 
             let participants = match MACRO_SUPPORT_EMAILS
                 .into_iter()

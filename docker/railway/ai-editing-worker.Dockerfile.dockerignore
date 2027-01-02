@@ -1,0 +1,42 @@
+# AI editing worker image builds from the repository root (`docker/railway/ai-editing-worker.Dockerfile`).
+# It keeps the workspace sources needed by the worker's workspace dependencies;
+# Wrangler bundles `services/ai_editing_service` at runtime.
+.git
+.jj
+.agents
+.cursor
+.claude/.local
+.pi/outputs
+/infra/local/generated
+
+/agents
+/js
+/rust
+
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/.dev.vars*
+
+**/node_modules
+**/target
+**/dist
+# Do not ignore **/build: Rust modules live in directories named build
+# (for example crates/engines/illustrator/illustrator_engine/src/build).
+**/.wrangler
+**/test-results
+**/playwright-report
+**/coverage
+**/.cache
+**/.vite
+**/*.tsbuildinfo
+**/*.log
+
+**/.DS_Store
+**/.idea
+**/.vscode
+**/*.swp
+**/*.swo

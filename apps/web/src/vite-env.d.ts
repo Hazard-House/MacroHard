@@ -29,6 +29,15 @@ interface ImportMetaEnv {
    * (`SERVER_HOSTS.flagpig`); unset reads them from PostHog.
    */
   readonly VITE_FEATURE_FLAGS_SOURCE?: 'flagpig';
+  /**
+   * `true` in a self-hosted production bundle. The app talks to the same
+   * origin that served it (the Railway gateway) instead of macro.com.
+   */
+  readonly VITE_SELF_HOST?: string;
+  /** Optional absolute origin for a self-hosted build. Defaults to the page origin. */
+  readonly VITE_PUBLIC_ORIGIN?: string;
+  /** Operator-owned PostHog ingestion host. Required with a key on a self-hosted build. */
+  readonly VITE_POSTHOG_HOST?: string;
   /** `true` logs each `perfMark` as a `[perf]` console line. */
   readonly VITE_PERF_LOG?: string;
   readonly VITE_ENABLE_ROUTINE_CODE_STEPS?: string;

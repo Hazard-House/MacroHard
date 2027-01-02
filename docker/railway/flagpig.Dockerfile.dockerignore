@@ -1,0 +1,8 @@
+*
+!feature-flags.json
+!packages
+packages/*
+!packages/sdk
+!tooling
+tooling/*
+!tooling/flagpig
